@@ -103,8 +103,8 @@ jobs:
           files: dist/*
           body_path: ${{ runner.temp }}/notes.md
 
-      # orknux.ai (docs/orknux-ai/client-releases.graphql in orknux-server): declared, then sent at the offset the
-      # site reports, as the Shell's are. The GitHub release above stands either way, so a refusal here is said and
+      # orknux.ai (docs/orknux-ai/client-releases.graphql in orknux-server): declared as a form, then sent at the offset
+      # the site reports - one file, so not the Shell's per-platform JSON, which the site refuses for Windows. The GitHub release above stands either way, so a refusal here is said and
       # does not fail the release.
       - name: Offer it through orknux.ai
         env:
@@ -117,20 +117,21 @@ jobs:
           fi
           file=dist/OrknuxForWindows.exe
           size="$(stat -c %s "$file")"
-          jq -n --arg v "$version" --rawfile notes "$RUNNER_TEMP/notes.md" --arg s "$(sha256sum "$file" | cut -d' ' -f1)" --argjson n "$size" \
-            '{version: $v, changelog: $notes, files: [{platform: "windows-x64", sha256: $s, size: $n}]}' > "$RUNNER_TEMP/release.json"
+          # A single-file client: declared as a form (orknux-website's ClientReleaseApi), then its bytes sent to …/file
+          # in pieces, each from the offset the site last reported as received, until it says published.
           site="https://orknux.ai/api/client-releases/windows"
-          answer="$(curl -sS --retry 4 -X POST "$site" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "@$RUNNER_TEMP/release.json")"
-          if ! jq -e '.files' <<<"$answer" >/dev/null 2>&1; then
+          answer="$(curl -sS --retry 4 -X POST "$site" -H "Authorization: Bearer $TOKEN" \
+            -F "version=$version" -F "sha256=$(sha256sum "$file" | cut -d' ' -f1)" -F "size=$size" -F "changelog=<$RUNNER_TEMP/notes.md")"
+          if ! jq -e '.received' <<<"$answer" >/dev/null 2>&1; then
             echo "::warning::orknux.ai did not take $version: $answer"
             exit 0
           fi
           piece=$((90 * 1024 * 1024))
-          while [ "$(jq -r '.files[0].complete' <<<"$answer")" != "true" ]; do
-            offset="$(jq -r '.files[0].received' <<<"$answer")"
+          while [ "$(jq -r '.published' <<<"$answer")" != "true" ]; do
+            offset="$(jq -r '.received' <<<"$answer")"
             dd if="$file" of="$RUNNER_TEMP/piece" iflag=skip_bytes,count_bytes skip="$offset" count="$piece" status=none
-            answer="$(curl -sS --retry 4 -X PUT "$site/$version/files/windows-x64?offset=$offset" -H "Authorization: Bearer $TOKEN" \
+            answer="$(curl -sS --retry 4 -X PUT "$site/$version/file?offset=$offset" -H "Authorization: Bearer $TOKEN" \
               -H 'Content-Type: application/octet-stream' --data-binary "@$RUNNER_TEMP/piece")"
-            jq -e '.files' <<<"$answer" >/dev/null 2>&1 || { echo "::warning::orknux.ai refused a piece at $offset: $answer"; exit 0; }
+            jq -e '.received' <<<"$answer" >/dev/null 2>&1 || { echo "::warning::orknux.ai refused a piece at $offset: $answer"; exit 0; }
           done
           echo "$version is offered through orknux.ai: published $(jq -r '.published' <<<"$answer")"
