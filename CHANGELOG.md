@@ -4,6 +4,16 @@ Each release's section is its notes, on GitHub and on orknux.ai. Written
 before the tag: the release workflow refuses a tag with no section here, and
 one whose version is not the one in `src/Orknux.Desktop/Orknux.Desktop.csproj`.
 
+## 1.0.11
+
+### Changed
+
+- The computer says which it is: Orknux shows it, and agents choose it, as
+  "Windows on <machine name>", so a person with two computers can tell them
+  apart.
+- Released through orknux.ai as well as GitHub: Orknux's own install link now
+  leads to a download.
+
 ## 1.0.10
 
 ### Added
